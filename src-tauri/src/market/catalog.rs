@@ -1115,9 +1115,9 @@ mod tests {
             }],
         );
         catalog.store(
-            "entropy",
+            "asterdex",
             vec![MarketInfo {
-                exchange_id: "entropy".into(),
+                exchange_id: "asterdex".into(),
                 symbol: "io:NVDA".into(),
                 base_symbol: "NVDA".into(),
                 market_id: None,
@@ -1153,9 +1153,9 @@ mod tests {
         assert_eq!(catalog.search("NV", all).len(), 1);
         // Exchange filter: BTC lives only under hyperliquid, so searching
         // it with only entropy checked returns nothing.
-        let only_entropy = vec!["entropy".to_string()];
-        assert!(catalog.search("btc", &only_entropy).is_empty());
-        assert_eq!(catalog.search("NVDA", &only_entropy).len(), 1);
+        let only_asterdex = vec!["asterdex".to_string()];
+        assert!(catalog.search("btc", &only_asterdex).is_empty());
+        assert_eq!(catalog.search("NVDA", &only_asterdex).len(), 1);
         // Matches base_symbol even though the native symbol has the io: prefix.
         let nvda = catalog.search("NVDA", all);
         assert_eq!(nvda.len(), 1);

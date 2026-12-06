@@ -77,6 +77,7 @@ pub fn run() {
     let s2 = state.clone();
     let sync_state = state.clone();
     let catalog_state = state.clone();
+    let verify_state = state.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(state)
@@ -147,6 +148,21 @@ pub fn run() {
             .build()?;
             let handle = app.handle().clone();
             commands::spawn_bus_forwarder(handle, s2.clone());
+            // Push-triggered active REST verifier: every private WS OrderUpdate
+            // immediately triggers a debounced active REST cross-check.
+            {
+                let state = verify_state.clone();
+                tauri::async_runtime::spawn(async move {
+                    let deps = crate::execution::ExecDeps {
+                        orders: state.orders.clone(),
+                        sync: state.sync.clone(),
+                        streams: state.streams.clone(),
+                        catalog: state.catalog.clone(),
+                        bus: state.bus.clone(),
+                    };
+                    crate::execution::verify::run_push_verifier(deps).await;
+                });
+            }
             // Market catalog & metadata refresh at startup, then every 6h.
             {
                 let state = catalog_state.clone();
@@ -183,10 +199,10 @@ pub fn run() {
             commands::market::get_catalog_status,
             commands::market::get_venue_schemas,
             commands::market::set_stream_symbols,
-            commands::market::rank_common_symbols,
             commands::orders::place_order,
             commands::orders::cancel_order,
             commands::orders::set_leverage,
+            commands::orders::verify_account_symbol,
             commands::orders::list_open_orders,
             commands::orders::list_order_records,
             commands::orders::list_order_fills

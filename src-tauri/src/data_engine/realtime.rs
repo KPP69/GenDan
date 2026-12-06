@@ -1452,10 +1452,10 @@ mod tests {
         let catalog = Arc::new(MarketCatalog::new(bus.clone()));
         let engine = RealtimeEngine::new(bus, catalog, None);
         let p = engine
-            .plan(&("entropy".to_string(), "io:NVDA".to_string()))
+            .plan(&("hyperliquid".to_string(), "BTC".to_string()))
             .expect("plan");
         assert_eq!(p.kind, StreamKind::Hyperliquid);
-        assert!(p.subscribe.as_deref().unwrap().contains("io:NVDA"));
+        assert!(p.subscribe.as_deref().unwrap().contains("BTC"));
     }
 
     #[tokio::test]

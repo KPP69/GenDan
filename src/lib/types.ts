@@ -140,18 +140,6 @@ export type VenueCatalogStatus = { exchangeId: string; updatedAt: number | null;
 export type CatalogStatus = { venues: VenueCatalogStatus[]; logDir: string; dataDir: string };
 
 /** Ranked common symbol across two exchanges (`rank_common_symbols`). */
-export type CommonSymbolRank = {
-  baseSymbol: string;
-  symbolA: string;
-  symbolB: string;
-  spreadBps: number;
-  maxLeverageA: number | null;
-  maxLeverageB: number | null;
-  maxLeverage: number | null;
-  priceA: number | null;
-  priceB: number | null;
-  volume24hUsd: number;
-};
 
 /** Canonical order status (snake_case wire names). */
 export type OrderStatus =
@@ -313,88 +301,18 @@ export const INSTANT_PARAM_KEYS = Object.keys(DEFAULT_INSTANT_PARAMS) as (keyof 
 export const toNativeSymbol = (exchangeId: string, display: string) =>
   exchangeId === "entropy" ? `io:${display}` : display;
 
-export type StrategyInstance = {
-  id: string;
-  kind: string;
-  mode?: "manual" | "auto";
-  activeSymbol?: string | null;
-  legA: LegRef;
-  legB: LegRef;
-  params: SpreadParams;
-  /** Instant-spread parameters (only when kind is "spread_instant"). */
-  instantParams?: InstantParams | null;
-  enabled: boolean;
-  /** Record-only (calibration): sample the books, never order. */
-  recordOnly: boolean;
-  createdAt: number;
-};
 
 /** One instance plus its live view state (Phase 3.1, commit 2). */
-export type StrategyView = StrategyInstance & {
-  lastEvalMs: number | null;
-  lastError: string | null;
-  statusPhase?: string;
-  statusNote?: string | null;
-  ordersPlaced: number;
-};
 
-export type SaveStrategyInput = {
-  id?: string | null;
-  kind: string;
-  mode?: "manual" | "auto";
-  legA: LegRef;
-  legB: LegRef;
-  params: SpreadParams;
-  /** Required when kind is "spread_instant". */
-  instantParams?: InstantParams | null;
-  enabled: boolean;
-  recordOnly: boolean;
-};
 
 export type TriggerTier = { bandwidth: number; perDay: number };
 
 /** Completed strategy round record (`list_strategy_records`). */
-export type StrategyRecord = {
-  id: string;
-  strategyId: string;
-  strategyKind: string;
-  symbol: string;
-  exchangeA: string;
-  exchangeB: string;
-  openedAt: number;
-  closedAt: number;
-  notionalUsd: number;
-  feeUsd: number;
-  netPnlUsd: number;
-  returnPct: number;
-  closeReason: string;
-};
 
 /** Mean-reversion calibration result (analyze_premium). */
-export type PremiumAnalysis = {
-  minutes: number;
-  samples: number;
-  midline: number;
-  upper: number;
-  lower: number;
-  triggerPerDay: TriggerTier[];
-  warnings: string[];
-};
 
-export type SaveStrategyResult = { instance: StrategyInstance; warning: string | null };
 
 /** The form values a strategy save needs. */
-export type StrategyFormValues = {
-  id: string | null;
-  kind: string;
-  mode: "manual" | "auto";
-  legA: LegForm;
-  legB: LegForm;
-  params: Record<keyof SpreadParams, string>;
-  instantParams: Record<keyof InstantParams, string>;
-  enabled: boolean;
-  recordOnly: boolean;
-};
 
 /** What a strategy save returns: the field errors, or the backend
  * warning (null when the save is clean), or null when the API call

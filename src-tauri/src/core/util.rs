@@ -70,15 +70,6 @@ pub fn short_id(id: &str) -> String {
     }
 }
 
-/// Human-readable strategy tag for console logs: `策略名(#前8位)` or `#前8位`.
-pub fn strategy_tag(id: &str, name: &str) -> String {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        short_id(id)
-    } else {
-        format!("{trimmed}({})", short_id(id))
-    }
-}
 
 
 /// Strip any `http(s)://` or `ws(s)://` URLs from a string so raw library docs
@@ -338,8 +329,6 @@ mod tests {
         assert_eq!(short_id("732e6442-abaf-458b-b48e-3e7fcfcab00b"), "#732e6442");
         assert_eq!(short_id("0xe2c8d780363681e8191155688e8f8326"), "#0xe2c8d780");
         assert_eq!(short_id(""), "-");
-        assert_eq!(strategy_tag("e4b1d5c1-9b1a-48e5-9cd4-c2a55874e928", "QNT套利"), "QNT套利(#e4b1d5c1)");
-        assert_eq!(strategy_tag("e4b1d5c1-9b1a-48e5-9cd4-c2a55874e928", ""), "#e4b1d5c1");
     }
 
     #[test]

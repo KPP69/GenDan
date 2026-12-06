@@ -13,7 +13,6 @@ import type {
   CatalogRefresh,
   QuoteVenueResult,
   CatalogStatus,
-  CommonSymbolRank,
   OrderInfo,
   TradeInfo,
   VenueSchema,
@@ -71,8 +70,6 @@ export const api = {
   // Market catalog & streaming
   searchMarketInfo: (query: string, exchangeIds: string[]) =>
     invoke<MarketInfo[]>("search_market_info", { query, exchangeIds }),
-  rankCommonSymbols: (exchangeA: string, exchangeB: string, kind: string) =>
-    invoke<CommonSymbolRank[]>("rank_common_symbols", { exchangeA, exchangeB, kind }),
   refreshMarketCatalog: (exchangeIds: string[]) =>
     invoke<CatalogRefresh>("refresh_market_catalog", { exchangeIds }),
   refreshQuotes: (exchangeIds: string[], force: boolean) =>
@@ -97,6 +94,8 @@ export const api = {
   }) => invoke<OrderInfo>("place_order", { input }),
   setLeverage: (accountId: string, symbol: string, leverage: number) =>
     invoke<number>("set_leverage", { accountId, symbol, leverage }),
+  verifyAccountSymbol: (accountId: string, symbol: string) =>
+    invoke<Record<string, unknown>>("verify_account_symbol", { accountId, symbol }),
   cancelOrder: (accountId: string, orderId: string, symbol: string) =>
     invoke<OrderInfo>("cancel_order", { accountId, orderId, symbol }),
   listOpenOrders: (accountId: string) =>

@@ -186,16 +186,3 @@ pub fn set_stream_symbols(
     state.streams.set_wanted(keys);
 }
 
-/// Rank symbols traded on both `exchange_a` and `exchange_b` by cross-venue
-/// spread and liquidity, for Auto-mode strategy selection and UI display.
-#[tauri::command]
-pub fn rank_common_symbols(
-    exchange_a: String,
-    exchange_b: String,
-    kind: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<crate::market::catalog::CommonSymbolRank>, String> {
-    Ok(state
-        .catalog
-        .rank_common_symbols(&exchange_a, &exchange_b, &kind))
-}
