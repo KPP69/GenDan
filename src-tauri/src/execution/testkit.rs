@@ -7,20 +7,12 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use super::instant::InstantParams;
-use super::{LegRef, SaveStrategyInput, SpreadParams, StrategyInstance};
-use crate::bus::EventBus;
 use crate::core::error::{VenueError, VenueResult};
 use crate::core::market::Instrument;
 use crate::core::types::{
     AccountLive, LivePosition, Order, OrderBook, OrderInfo, OrderRequest, OrderStatus, PriceLevel,
 };
-use crate::data_engine::realtime::RealtimeEngine;
 use crate::data_engine::DataEngine;
-use crate::execution::ExecDeps;
-use crate::market::catalog::MarketCatalog;
-use crate::market::sync::SyncManager;
-use crate::store::orders::OrderStore;
 use crate::venues::ExchangeAdapter;
 
 /// One configurable fake adapter shared by the strategy tests:
@@ -328,84 +320,6 @@ pub fn account_row(id: &str, exchange_id: &str) -> crate::store::accounts::Accou
     }
 }
 
-pub fn params() -> SpreadParams {
-    SpreadParams {
-        midline_bps: 0.0,
-        upper_bps: 10.0,
-        lower_bps: 10.0,
-        persist_sec: 0.0,
-        take_fraction: 1.0,
-        max_notional_usd: 5000.0,
-        fee_bps_a: 0.0,
-        fee_bps_b: 0.0,
-        fee_a_bps: None,
-        fee_b_bps: None,
-
-        margin_per_leg_usd: 5000.0,
-        leverage_a: 1.0,
-        leverage_b: 1.0,
-        pairs: 1.0,
-
-        max_consecutive_failures: 3,
-        inventory_scale_bps: 10.0,
-        inventory_floor_frac: 0.5,
-        leg_slippage_bps: 2.0,
-        hedge_slippage_bps: 20.0,
-        cooldown_sec: 0.0,
-        max_price_diff_bps: crate::market::catalog::MarketCatalog::DEFAULT_MAX_PRICE_DIFF_BPS,
-        auto_pool_size: 20,
-        min_open_net_bps: 0.0,
-        open_entry_spread_bps: None,
-        open_held_secs: 0.0,
-    }
-}
-
-pub fn input() -> SaveStrategyInput {
-    SaveStrategyInput {
-        id: None,
-        kind: "spread".to_string(),
-        mode: "manual".to_string(),
-        leg_a: LegRef {
-            account_id: "acc-a".to_string(),
-            exchange_id: "hyperliquid".to_string(),
-            symbol: "BTC".to_string(),
-        },
-        leg_b: LegRef {
-            account_id: "acc-b".to_string(),
-            exchange_id: "entropy".to_string(),
-            symbol: "io:BTC".to_string(),
-        },
-        params: params(),
-        instant_params: None,
-        enabled: true,
-        record_only: false,
-    }
-}
-
-pub fn instant_params() -> InstantParams {
-    InstantParams {
-        size_base: 0.05,
-        max_position_base: 0.2,
-        enter_bps: 10.0,
-        fee_maker_bps: 3.0,
-        fee_taker_bps: 3.0,
-        fill_timeout_ms: 1500.0,
-        slippage_bps: 50.0,
-        long_threshold_bps: None,
-        short_threshold_bps: None,
-        cooldown_sec: 0.0,
-        hedge_slippage_bps: 20.0,
-    }
-}
-
-pub fn instant_input() -> SaveStrategyInput {
-    let mut i = input();
-    i.kind = "spread_instant".to_string();
-    i.instant_params = Some(instant_params());
-    i
-}
-
-/// Build a connected, fresh `AccountLive` snapshot for unit tests.
 pub fn live_account(
     account_id: &str,
     exchange_id: &str,
@@ -468,67 +382,3 @@ pub fn seed_instrument(db: &DataEngine, exchange: &str, symbol: &str, now: i64) 
     .expect("seed catalog");
 }
 
-/// Ready-to-use two-leg (`hyperliquid/BTC` + `entropy/io:BTC`) strategy test environment.
-pub struct PairTestEnv {
-    pub db: Arc<DataEngine>,
-    pub _dir: PathBuf,
-    pub exec: ExecDeps,
-    pub instance: StrategyInstance,
-    pub fake_a: Arc<FakeStrategyAdapter>,
-    pub fake_b: Arc<FakeStrategyAdapter>,
-}
-
-/// Build a full two-leg test environment with temp DB, fake adapters, seeded
-/// instruments, connected flat live snapshots, and default `(90000, 90010)` books.
-pub fn pair_env(now: i64, save_input: SaveStrategyInput) -> PairTestEnv {
-    let (db, _dir) = temp_db();
-    let sync = Arc::new(SyncManager::new());
-    let fake_a = Arc::new(FakeStrategyAdapter::new("hyperliquid"));
-    let fake_b = Arc::new(FakeStrategyAdapter::new("entropy"));
-    for (id, ex, sym, fake) in [
-        ("acc-a", "hyperliquid", "BTC", fake_a.clone()),
-        ("acc-b", "entropy", "io:BTC", fake_b.clone()),
-    ] {
-        db.insert_account(&account_row(id, ex))
-            .expect("insert account");
-        sync.insert(id.to_string(), fake);
-        seed_instrument(&db, ex, sym, now);
-    }
-    let saved = super::save_strategy(&db, &sync, save_input).expect("save instance");
-    let bus = EventBus::new(16);
-    let catalog = Arc::new(MarketCatalog::with_db(bus.clone(), db.clone()));
-    let streams = Arc::new(RealtimeEngine::new(bus.clone(), catalog.clone(), None));
-    {
-        let map = sync.live_map();
-        let mut m = map.write().unwrap();
-        m.insert(
-            "acc-a".to_string(),
-            live_account("acc-a", "hyperliquid", vec![], now),
-        );
-        m.insert(
-            "acc-b".to_string(),
-            live_account("acc-b", "entropy", vec![], now),
-        );
-    }
-    for (ex, sym) in [("hyperliquid", "BTC"), ("entropy", "io:BTC")] {
-        streams.inject_book(
-            &(ex.to_string(), sym.to_string()),
-            order_book(ex, sym, &[(90000.0, 1.0)], &[(90010.0, 1.0)], now),
-        );
-    }
-    let exec = ExecDeps {
-        orders: Arc::new(OrderStore::new()),
-        sync,
-        streams,
-        catalog,
-        bus,
-    };
-    PairTestEnv {
-        db,
-        _dir,
-        exec,
-        instance: saved.instance,
-        fake_a,
-        fake_b,
-    }
-}
