@@ -99,10 +99,8 @@ pub async fn verify_account_symbol(
 
     // 2. Authoritative REST open orders check (including TP/SL triggers).
     let (open_ok, open_count, open_err) = match crate::execution::sync_open_orders(deps, account_id).await {
-        Ok(()) => {
-            let cnt = deps
-                .orders
-                .open_for(account_id)
+        Ok(open_list) => {
+            let cnt = open_list
                 .into_iter()
                 .filter(|o| o.symbol.eq_ignore_ascii_case(symbol))
                 .count();
@@ -179,17 +177,7 @@ pub async fn verify_order_action(
                     break;
                 };
                 if let Ok(q) = queried {
-                    latest.status = q.status;
-                    if q.filled_qty > latest.filled_qty {
-                        latest.filled_qty = q.filled_qty;
-                    }
-                    if q.avg_price.is_some() {
-                        latest.avg_price = q.avg_price;
-                    }
-                    if !q.order_id.is_empty() {
-                        latest.order_id = q.order_id;
-                    }
-                    deps.orders.upsert(latest.clone());
+                    latest = deps.orders.apply_query(&q);
                     if matches!(
                         latest.status,
                         OrderStatus::Filled
@@ -211,7 +199,7 @@ pub async fn verify_order_action(
         Err(e) => ActionVerification {
             action: action.to_string(),
             account_id: latest.account_id.clone(),
-            exchange_id: latest.adapter_id.clone(),
+            exchange_id: latest.exchange_id.clone(),
             symbol: latest.symbol.clone(),
             verified: false,
             order_status: None,
@@ -225,8 +213,8 @@ pub async fn verify_order_action(
         },
     };
     report.order_status = Some(format!("{:?}", latest.status).to_lowercase());
-    report.filled_qty = Some(latest.filled_qty);
-    report.avg_price = latest.avg_price;
+    report.filled_qty = Some(latest.filled_quantity);
+    report.avg_price = latest.average_fill_price;
     report
 }
 
@@ -237,7 +225,7 @@ pub async fn verify_cancel_action(deps: &ExecDeps, info: &OrderInfo) -> ActionVe
         Err(e) => ActionVerification {
             action: "撤单".to_string(),
             account_id: info.account_id.clone(),
-            exchange_id: info.adapter_id.clone(),
+            exchange_id: info.exchange_id.clone(),
             symbol: info.symbol.clone(),
             verified: false,
             order_status: None,
