@@ -388,7 +388,6 @@ export function useTradingData() {
     records,
     fills,
     tradable,
-    degraded: Object.values(live).some((a) => a.degraded),
     labelOf,
     venueName,
     tradeAccounts,

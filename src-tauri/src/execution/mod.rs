@@ -577,8 +577,8 @@ pub async fn place_order(deps: &ExecDeps, intent: PlaceIntent) -> Result<OrderIn
                             } else {
                                 "卖出"
                             },
-                            info.filled_quantity,
-                            info.average_fill_price.unwrap_or(0.0),
+                            crate::core::precision::to_decimal(info.filled_quantity).normalize(),
+                            crate::core::precision::to_decimal(info.average_fill_price.unwrap_or(0.0)).normalize(),
                             crate::core::util::short_id(&info.order_id)
                         ),
                     );
@@ -1111,6 +1111,126 @@ async fn confirm_order_after_submit(
     latest
 }
 
+/// Unified closed-loop order outcome log for all venues. Uses `Decimal`
+/// normalization so fill quantities and prices never show IEEE 754 float tails.
+pub(crate) fn log_order_outcome(deps: &ExecDeps, transport: &str, info: &OrderInfo) {
+    let tag = deps
+        .bus
+        .account_tag_with_exchange(&info.account_id, &info.exchange_id);
+    let side = if info.side == "buy" { "买入" } else { "卖出" };
+    let order_key = if !info.order_id.is_empty() {
+        info.order_id.as_str()
+    } else {
+        info.client_order_id.as_str()
+    };
+    let sid = crate::core::util::short_id(order_key);
+    let fmt_dec = |v: f64| crate::core::precision::to_decimal(v).normalize();
+    let px = info.average_fill_price.or(info.price).unwrap_or(0.0);
+    match info.status {
+        OrderStatus::Filled => {
+            let filled = if info.filled_quantity > 0.0 {
+                info.filled_quantity
+            } else {
+                info.quantity
+            };
+            log(
+                deps,
+                "info",
+                format!(
+                    "{transport} {tag} {} [已成交] {side} {} @ {}（{sid}）",
+                    info.symbol,
+                    fmt_dec(filled),
+                    fmt_dec(px),
+                ),
+            );
+        }
+        OrderStatus::Canceled | OrderStatus::Expired if info.filled_quantity > 0.0 => {
+            log(
+                deps,
+                "info",
+                format!(
+                    "{transport} {tag} {} [部分成交已撤余量] {side} {}/{} @ {}（{sid}）",
+                    info.symbol,
+                    fmt_dec(info.filled_quantity),
+                    fmt_dec(info.quantity),
+                    fmt_dec(px),
+                ),
+            );
+        }
+        OrderStatus::Canceled | OrderStatus::Expired => {
+            log(
+                deps,
+                "info",
+                format!(
+                    "{transport} {tag} {} [未成交已撤] {side} {}（{sid}）",
+                    info.symbol,
+                    fmt_dec(info.quantity),
+                ),
+            );
+        }
+        OrderStatus::PartiallyFilled => {
+            log(
+                deps,
+                "info",
+                format!(
+                    "{transport} {tag} {} [部分成交] {side} {}/{} @ {}（{sid}）",
+                    info.symbol,
+                    fmt_dec(info.filled_quantity),
+                    fmt_dec(info.quantity),
+                    fmt_dec(px),
+                ),
+            );
+        }
+        OrderStatus::Open => {
+            log(
+                deps,
+                "info",
+                format!(
+                    "{transport} {tag} {} [已挂单] {side} {} @ {}（{sid}）",
+                    info.symbol,
+                    fmt_dec(info.quantity),
+                    fmt_dec(px),
+                ),
+            );
+        }
+        OrderStatus::Rejected => {
+            let reason = info.error.as_deref().unwrap_or("交易所拒单");
+            log(
+                deps,
+                "warn",
+                format!(
+                    "{transport} {tag} {} [被拒] {side} {}：{reason}（{sid}）",
+                    info.symbol,
+                    fmt_dec(info.quantity),
+                ),
+            );
+        }
+        OrderStatus::Failed => {
+            let reason = info.error.as_deref().unwrap_or("委托失败");
+            log(
+                deps,
+                "warn",
+                format!(
+                    "{transport} {tag} {} [失败] {side} {}：{reason}（{sid}）",
+                    info.symbol,
+                    fmt_dec(info.quantity),
+                ),
+            );
+        }
+        OrderStatus::Submitted | OrderStatus::Unresolved | OrderStatus::Pending => {
+            log(
+                deps,
+                "warn",
+                format!(
+                    "{transport} {tag} {} [待对账] {side} {}（{sid}，已交后台持续核对）",
+                    info.symbol,
+                    fmt_dec(info.quantity),
+                ),
+            );
+        }
+    }
+}
+
 async fn reconcile_order(
     deps: &ExecDeps,
     adapter: &Arc<dyn ExchangeAdapter>,
@@ -1187,34 +1307,9 @@ async fn reconcile_order(
                 );
                 // C6: schedule post-grace authoritative REST sync.
                 adapter.wake_sync();
-                log(
-                    deps,
-                    "info",
-                    format!(
-                        "[REST] {} {} [对账完成] {} {}/{} @ {}（{}）",
-                        deps.bus.account_tag_with_exchange(&info.account_id, &info.exchange_id),
-                        info.symbol,
-                        merged.status.label_zh(),
-                        merged.filled_quantity,
-                        merged.quantity,
-                        merged.average_fill_price.or(merged.price).unwrap_or(0.0),
-                        crate::core::util::short_id(&info.client_order_id),
-                    ),
-                );
+                log_order_outcome(deps, "[REST]", &merged);
             } else if merged.status.is_terminal() && merged.status != info.status {
-                log(
-                    deps,
-                    "info",
-                    format!(
-                        "[REST] {} {} [对账完成] {} {}/{}（{}）",
-                        deps.bus.account_tag_with_exchange(&info.account_id, &info.exchange_id),
-                        info.symbol,
-                        merged.status.label_zh(),
-                        merged.filled_quantity,
-                        merged.quantity,
-                        crate::core::util::short_id(&info.client_order_id),
-                    ),
-                );
+                log_order_outcome(deps, "[REST]", &merged);
             }
             merged
         }
@@ -1492,20 +1587,7 @@ async fn reconcile_unresolved(
                         }
                     }
                 }
-                log(
-                    deps,
-                    "info",
-                    format!(
-                        "[REST] {} {} [对账完成] {} {}/{} @ {}（{}）",
-                        deps.bus.account_tag_with_exchange(&record.account_id, &record.exchange_id),
-                        record.symbol,
-                        merged.status.label_zh(),
-                        merged.filled_quantity,
-                        merged.quantity,
-                        merged.average_fill_price.or(merged.price).unwrap_or(0.0),
-                        crate::core::util::short_id(&record.client_order_id),
-                    ),
-                );
+                log_order_outcome(deps, "[REST]", &merged);
             }
             Ok(_) => {}
             Err(VenueError::Rejected { msg, .. }) if msg == UNKNOWN_OID => {

@@ -113,7 +113,6 @@ export default function TradingPage() {
           positions={data.positions}
           openOrders={data.openOrders}
           tradable={data.tradable}
-          degraded={data.degraded}
           labelOf={data.labelOf}
           venueName={data.venueName}
           expandedKey={expandedKey}
